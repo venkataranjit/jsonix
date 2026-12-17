@@ -408,6 +408,18 @@
                 </button>
               </div>
 
+              <!-- Full Parameter Name Toggle -->
+              <button
+                id="btnFullParameterDecoder"
+                type="button"
+                aria-pressed="false"
+                title="Enable full parameter names"
+                class="px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-md border border-slate-700 transition flex items-center gap-1"
+              >
+                <i data-lucide="tags" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Full Names</span>
+              </button>
+
               <!-- Copy JSON Button -->
               <button
                 id="btnCopyFullOutput"
@@ -488,6 +500,117 @@
       let parsedTree = null; // Decoded object structure
       let currentTab = "visual"; // 'visual' | 'json'
       let jsonOutputMode = "parsed"; // 'parsed' | 'raw'
+      let fullParameterNamesEnabled = false;
+
+      const PARAMETER_NAMES = Object.freeze({
+        spid: "spAccountId",
+        act: "action",
+        cpa: "cpCustomerID",
+        prid: "productID",
+        sid: "serviceId",
+        sdp: "isSkipDefaultPromo",
+        pid: "promotionId",
+        top: "typeOfPromotion",
+        gci: "giftCardInput",
+        gct: "giftCardType",
+        gtp: "giftTotusPin",
+        gcb: "cardBalance",
+        cco: "couponCode",
+        gco: "isGiftCoupon",
+        cca: "couponCategory",
+        ccn: "customerCurrentCountry",
+        pcn: "customerPreviousCountry",
+        pbu: "customerPreviousBU",
+        cbu: "customerCurrentBU",
+        tof: "typeOfFlow",
+        sdc: "sourceDevice",
+        ctc: "contentCategory",
+        gla: "giftLabel",
+        gc: "giftCountry",
+        gzc: "giftZipCode",
+        gcno: "giftCardNumber",
+        geda: "giftExpiryDate",
+        pmid: "paymentMethodId",
+        pm: "paymentMethod",
+        la: "label",
+        c: "country",
+        zc: "zipCode",
+        cn: "cardNumber",
+        eda: "expiryDate",
+        sto: "storageToken",
+        sco: "storageToken",
+        noc: "nameOnCard",
+        cty: "couponType",
+        nwk: "network",
+        dpn: "displayName",
+        ldt: "lastDigits",
+        apt: "applePayToken",
+        ip: "ipAddress",
+        pf: "platform",
+        sdev: "Source Device",
+        pac: "pairingActivationCode",
+        rvp: "revisedPrice",
+        rtp: "retailPrice",
+        tt: "totalTax",
+        ptbc: "priceToBeCharged",
+        gca: "giftCardAmount",
+        da: "discountAmount",
+        pe: "period",
+        em: "email",
+        rem: "recipientEmail",
+        rna: "recipientName",
+        rno: "recipientNote",
+        rda: "recipientDate",
+        ane: "alertNotificationEmail",
+        bu: "buCode",
+        osid: "oldServiceId",
+        nsid: "newServiceId",
+        cip: "isCollectImmediateProrate",
+      });
+
+      function getDisplayParameterName(key) {
+        return fullParameterNamesEnabled
+          ? PARAMETER_NAMES[key] || key
+          : key;
+      }
+
+      function getDisplayPipeDelimitedString(value) {
+        if (!fullParameterNamesEnabled) return value;
+
+        return value
+          .split("|")
+          .map((pair) => {
+            const colonIndex = pair.indexOf(":");
+            if (colonIndex === -1) return pair;
+
+            const rawKey = pair.slice(0, colonIndex);
+            const key = rawKey.trim();
+            const fullName = PARAMETER_NAMES[key];
+            if (!fullName) return pair;
+
+            const keyStart = rawKey.indexOf(key);
+            const displayKey = `${rawKey.slice(0, keyStart)}${fullName}${rawKey.slice(keyStart + key.length)}`;
+            return `${displayKey}${pair.slice(colonIndex)}`;
+          })
+          .join("|");
+      }
+
+      function getDisplayPipeDelimitedObject(fields) {
+        if (!fullParameterNamesEnabled) return fields;
+
+        const displayFields = {};
+        for (const [key, value] of Object.entries(fields)) {
+          const displayName = getDisplayParameterName(key);
+          const outputKey = Object.prototype.hasOwnProperty.call(
+            displayFields,
+            displayName,
+          )
+            ? `${displayName} (${key})`
+            : displayName;
+          displayFields[outputKey] = value;
+        }
+        return displayFields;
+      }
 
       // --- DOM ELEMENTS ---
       const jsonInput = document.getElementById("jsonInput");
@@ -506,6 +629,9 @@
       const jsonModeGroup = document.getElementById("jsonModeGroup");
       const btnJsonModeParsed = document.getElementById("btnJsonModeParsed");
       const btnJsonModeRaw = document.getElementById("btnJsonModeRaw");
+      const btnFullParameterDecoder = document.getElementById(
+        "btnFullParameterDecoder",
+      );
 
       // Metrics Bar
       const metricKeys = document.getElementById("metricKeys");
@@ -553,6 +679,29 @@
           btnJsonModeParsed.className =
             "text-xs text-slate-400 hover:text-slate-200";
           renderJsonView();
+        });
+
+        btnFullParameterDecoder.addEventListener("click", () => {
+          fullParameterNamesEnabled = !fullParameterNamesEnabled;
+          btnFullParameterDecoder.setAttribute(
+            "aria-pressed",
+            String(fullParameterNamesEnabled),
+          );
+          btnFullParameterDecoder.title = fullParameterNamesEnabled
+            ? "Disable full parameter names"
+            : "Enable full parameter names";
+          btnFullParameterDecoder.className = fullParameterNamesEnabled
+            ? "px-2.5 py-1 text-xs bg-cyan-950 hover:bg-cyan-900 text-cyan-300 rounded-md border border-cyan-800 transition flex items-center gap-1"
+            : "px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-md border border-slate-700 transition flex items-center gap-1";
+
+          if (parsedTree) {
+            const rootNode = parsedTree.rootNode;
+            parsedTree = buildExportObjects(rootNode);
+            parsedTree.rootNode = rootNode;
+            renderCardsView(parsedTree.rootNode);
+            renderJsonView();
+            lucide.createIcons();
+          }
         });
 
         // Filter input listener
@@ -837,14 +986,14 @@
             }
             if (n.isPipeDelimited) {
               pipeFieldCount += Object.keys(n.pipeParsedObj).length;
-              return n.pipeParsedObj;
+              return getDisplayPipeDelimitedObject(n.pipeParsedObj);
             }
             return n.decodedStr;
           }
 
           if (n.isPipeDelimited) {
             pipeFieldCount += Object.keys(n.pipeParsedObj).length;
-            return n.pipeParsedObj;
+            return getDisplayPipeDelimitedObject(n.pipeParsedObj);
           }
 
           return n.rawValue;
@@ -868,7 +1017,13 @@
           }
 
           if (n.isBase64) {
-            return n.decodedStr;
+            return n.isPipeDelimited
+              ? getDisplayPipeDelimitedString(n.decodedStr)
+              : n.decodedStr;
+          }
+
+          if (n.isPipeDelimited) {
+            return getDisplayPipeDelimitedString(n.rawValue);
           }
 
           return n.rawValue;
@@ -992,7 +1147,11 @@
             " " +
             (node.decodedStr || "") +
             " " +
-            JSON.stringify(node.pipeParsedObj || "")
+            JSON.stringify(
+              node.pipeParsedObj
+                ? getDisplayPipeDelimitedObject(node.pipeParsedObj)
+                : "",
+            )
           ).toLowerCase(),
         );
 
@@ -1065,7 +1224,11 @@
             <span class="flex items-center gap-1"><i data-lucide="align-left" class="w-3.5 h-3.5 text-emerald-400"></i> Decoded String:</span>
           </div>
           <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 font-mono text-xs text-emerald-300 break-all leading-relaxed select-text">
-            ${escapeHtml(node.decodedStr)}
+            ${escapeHtml(
+              node.isPipeDelimited
+                ? getDisplayPipeDelimitedString(node.decodedStr)
+                : node.decodedStr,
+            )}
           </div>
         `;
           body.appendChild(decodedBox);
@@ -1087,7 +1250,7 @@
             <tr class="border-b border-slate-800/60 hover:bg-slate-900/60 transition group">
               <td class="py-2 px-3 font-mono text-xs font-semibold text-slate-300 w-1/3 align-top flex items-center gap-2">
                 <span class="h-1.5 w-1.5 rounded-full bg-cyan-400 shrink-0"></span>
-                <span>${escapeHtml(pk)}</span>
+                <span>${escapeHtml(getDisplayParameterName(pk))}</span>
               </td>
               <td class="py-2 px-3 align-top">
                 ${valueDisplay}
